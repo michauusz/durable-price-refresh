@@ -2,6 +2,10 @@
   "IsEncrypted": false,
   "Values": {
     "AzureWebJobsStorage": "UseDevelopmentStorage=true",
-    "FUNCTIONS_WORKER_RUNTIME": "dotnet-isolated"
+    "FUNCTIONS_WORKER_RUNTIME": "dotnet-isolated",
+    "PriceDataStorage": "UseDevelopmentStorage=true",
+    "SupplierApi__MinDelayMilliseconds": "1000",
+    "SupplierApi__MaxDelayMilliseconds": "3000",
+    "SupplierApi__FailureRate": "0.1"
   }
 }

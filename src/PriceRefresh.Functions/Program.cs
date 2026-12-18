@@ -1,6 +1,29 @@
+using Azure.Data.Tables;
 using Microsoft.Azure.Functions.Worker.Builder;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using PriceRefresh.Functions.Catalog;
+using PriceRefresh.Functions.Storage;
+using PriceRefresh.Functions.Supplier;
 
 var builder = FunctionsApplication.CreateBuilder(args);
+
+const int CatalogSize = 300;
+
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<IProductCatalog>(_ => new FakeProductCatalog(CatalogSize));
+
+builder.Services.Configure<SupplierApiOptions>(builder.Configuration.GetSection(SupplierApiOptions.SectionName));
+builder.Services.AddTransient<ISupplierPriceApi, SimulatedSupplierPriceApi>();
+
+// Application data (prices, summaries) uses its own connection setting, separate from the
+// AzureWebJobsStorage account that the Functions runtime and Durable Functions use internally.
+var priceDataConnection = builder.Configuration["PriceDataStorage"]
+    ?? throw new InvalidOperationException("The PriceDataStorage setting is missing. See local.settings.json.example.");
+builder.Services.AddSingleton(new TableServiceClient(priceDataConnection));
+builder.Services.AddSingleton<TableStorageStore>();
+builder.Services.AddSingleton<IPriceStore>(sp => sp.GetRequiredService<TableStorageStore>());
+builder.Services.AddSingleton<ISummaryStore>(sp => sp.GetRequiredService<TableStorageStore>());
 
 builder.Build().Run();
