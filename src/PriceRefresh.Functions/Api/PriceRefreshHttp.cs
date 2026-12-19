@@ -4,6 +4,7 @@ using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Http;
 using Microsoft.DurableTask.Client;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using PriceRefresh.Functions.Catalog;
 using PriceRefresh.Functions.Models;
 using PriceRefresh.Functions.Orchestration;
@@ -14,7 +15,10 @@ namespace PriceRefresh.Functions.Api;
 /// HTTP entry points for the price refresh. The work itself runs in the orchestrator,
 /// so these functions only start it and return quickly.
 /// </summary>
-public sealed class PriceRefreshHttp(IProductCatalog catalog, ILogger<PriceRefreshHttp> logger)
+public sealed class PriceRefreshHttp(
+    IProductCatalog catalog,
+    IOptions<PriceRefreshOptions> refreshOptions,
+    ILogger<PriceRefreshHttp> logger)
 {
     private const string AllCategories = "all";
 
@@ -46,7 +50,9 @@ public sealed class PriceRefreshHttp(IProductCatalog catalog, ILogger<PriceRefre
             return await BadRequestAsync(request, $"Unknown categories: {string.Join(", ", unknown)}.");
         }
 
-        var input = new PriceRefreshInput(NormalizeCategories(requested));
+        var options = refreshOptions.Value;
+        var input = new PriceRefreshInput(
+            NormalizeCategories(requested), options.BatchSize, options.MaxParallelBatches);
 
         var instanceId = await client.ScheduleNewOrchestrationInstanceAsync(
             nameof(PriceRefreshOrchestrator), input, cancellationToken);

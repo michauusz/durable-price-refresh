@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using PriceRefresh.Functions.Catalog;
+using PriceRefresh.Functions.Orchestration;
 using PriceRefresh.Functions.Storage;
 using PriceRefresh.Functions.Supplier;
 
@@ -13,6 +14,11 @@ const int CatalogSize = 300;
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IProductCatalog>(_ => new FakeProductCatalog(CatalogSize));
+
+builder.Services.AddOptions<PriceRefreshOptions>()
+    .Bind(builder.Configuration.GetSection(PriceRefreshOptions.SectionName))
+    .Validate(o => o.BatchSize >= 1 && o.MaxParallelBatches >= 1, "BatchSize and MaxParallelBatches must be at least 1.")
+    .ValidateOnStart();
 
 builder.Services.Configure<SupplierApiOptions>(builder.Configuration.GetSection(SupplierApiOptions.SectionName));
 builder.Services.AddTransient<ISupplierPriceApi, SimulatedSupplierPriceApi>();
