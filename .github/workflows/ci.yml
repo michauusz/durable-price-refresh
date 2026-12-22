@@ -30,3 +30,14 @@ jobs:
 
       - name: Test
         run: dotnet test --configuration Release --no-build
+
+  # Only checks that the template compiles. Nothing is deployed.
+  bicep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compile Bicep
+        run: bicep build infra/main.bicep --stdout > /dev/null
