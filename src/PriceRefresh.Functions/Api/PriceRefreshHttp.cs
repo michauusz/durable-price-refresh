@@ -27,8 +27,9 @@ public sealed class PriceRefreshHttp(
     private static readonly OrchestrationRuntimeStatus[] AllStatuses = Enum.GetValues<OrchestrationRuntimeStatus>();
 
     /// <summary>
-    /// 202 Accepted for a new refresh. With a requestId that was already used: 200 OK and the
-    /// status of the existing refresh, or 409 Conflict if it was started for other categories.
+    /// 202 Accepted for a new refresh. With a requestId that was already used, the status of the
+    /// existing refresh: 202 while it still runs (the client keeps polling), 200 once it finished,
+    /// or 409 Conflict if that requestId was used for other categories.
     /// </summary>
     [Function("StartPriceRefresh")]
     public async Task<HttpResponseData> StartAsync(
@@ -48,6 +49,12 @@ public sealed class PriceRefreshHttp(
         }
 
         var requested = body.Categories ?? [];
+        // JSON nullability is not enforced, so ["books", null] or ["  "] can arrive here.
+        if (requested.Any(string.IsNullOrWhiteSpace))
+        {
+            return await BadRequestAsync(request, "Categories must not contain empty values.");
+        }
+
         var unknown = requested
             .Where(c => !c.Equals(AllCategories, StringComparison.OrdinalIgnoreCase)
                         && !catalog.Categories.Contains(c, StringComparer.OrdinalIgnoreCase))
@@ -145,7 +152,17 @@ public sealed class PriceRefreshHttp(
 
         var statusUrl = ApiResponses.StatusUrl(request, existing.InstanceId);
         var status = PriceRefreshStatus.From(existing, statusUrl, ApiResponses.CancelUrl(request, existing.InstanceId));
-        return await ApiResponses.JsonAsync(request, HttpStatusCode.OK, status, location: statusUrl);
+
+        // A client that retries its POST after a timeout must see the same contract as the first
+        // answer: 202 + Location + Retry-After while the work runs, 200 only when it is done.
+        if (existing.IsCompleted)
+        {
+            return await ApiResponses.JsonAsync(request, HttpStatusCode.OK, status, location: statusUrl);
+        }
+
+        var response = await ApiResponses.JsonAsync(request, HttpStatusCode.Accepted, status, location: statusUrl);
+        response.Headers.Add("Retry-After", "5");
+        return response;
     }
 
     private IReadOnlyList<string> NormalizeCategories(IReadOnlyList<string> requested)
