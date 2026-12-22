@@ -2,4 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/PriceRefresh.Functions/PriceRefresh.Functions.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PriceRefresh.Functions.Tests/PriceRefresh.Functions.Tests.csproj" />
+  </Folder>
 </Solution>
