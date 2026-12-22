@@ -1,4 +1,5 @@
 using System.Globalization;
+using Azure;
 using Azure.Data.Tables;
 using PriceRefresh.Functions.Models;
 
@@ -21,7 +22,56 @@ public sealed class TableStorageStore(TableServiceClient serviceClient, TimeProv
     private Task<TableClient>? _pricesTable;
     private Task<TableClient>? _summariesTable;
 
-    public async Task SavePricesAsync(IReadOnlyList<Product> refreshedProducts, CancellationToken cancellationToken)
+    public Task SavePricesAsync(IReadOnlyList<Product> refreshedProducts, CancellationToken cancellationToken) =>
+        WithTransientErrorsMappedAsync(() => SavePricesCoreAsync(refreshedProducts, cancellationToken));
+
+    public Task SaveSummaryAsync(RefreshSummary summary, CancellationToken cancellationToken) =>
+        WithTransientErrorsMappedAsync(() => SaveSummaryCoreAsync(summary, cancellationToken));
+
+    /// <summary>
+    /// Status codes worth retrying later: timeout, throttling, server errors, and 0, which
+    /// Azure SDK uses when no HTTP response arrived (network failure).
+    /// </summary>
+    public static bool IsTransientStatus(int status) =>
+        status is 0 or 408 or 429 or >= 500;
+
+    /// <summary>
+    /// True for storage errors worth retrying later. When Azure SDK runs out of retries on
+    /// network failures or timeouts it throws an AggregateException of the attempts
+    /// ("Retry failed after N tries"), not a RequestFailedException, so both shapes are checked.
+    /// </summary>
+    public static bool IsTransient(Exception exception) => exception switch
+    {
+        RequestFailedException failed => IsTransientStatus(failed.Status),
+        AggregateException aggregate => aggregate.InnerExceptions.Count > 0
+                                        && aggregate.InnerExceptions.All(IsTransientAttempt),
+        _ => false,
+    };
+
+    // One failed attempt inside the SDK's AggregateException. A TaskCanceledException here is the
+    // SDK's network timeout, not the caller's cancellation (that one is never aggregated).
+    private static bool IsTransientAttempt(Exception attempt) =>
+        attempt is TaskCanceledException or IOException or HttpRequestException || IsTransient(attempt);
+
+    // Azure SDK has already retried by the time an exception gets here. A transient one becomes
+    // TransientStorageException so the orchestrator's retry policy can try again later.
+    // Other errors (e.g. 400 bad entity, 403 no access) stay as they are and are not retried.
+    private static async Task WithTransientErrorsMappedAsync(Func<Task> operation)
+    {
+        try
+        {
+            await operation();
+        }
+        catch (Exception ex) when (IsTransient(ex))
+        {
+            var reason = ex is RequestFailedException failed
+                ? $"Table Storage returned {failed.Status}: {failed.ErrorCode}."
+                : "Table Storage could not be reached after the SDK's own retries.";
+            throw new TransientStorageException(reason, ex);
+        }
+    }
+
+    private async Task SavePricesCoreAsync(IReadOnlyList<Product> refreshedProducts, CancellationToken cancellationToken)
     {
         var table = await GetTableAsync(ref _pricesTable, PricesTableName, cancellationToken);
         var checkedAt = timeProvider.GetUtcNow();
@@ -46,7 +96,7 @@ public sealed class TableStorageStore(TableServiceClient serviceClient, TimeProv
         }
     }
 
-    public async Task SaveSummaryAsync(RefreshSummary summary, CancellationToken cancellationToken)
+    private async Task SaveSummaryCoreAsync(RefreshSummary summary, CancellationToken cancellationToken)
     {
         var table = await GetTableAsync(ref _summariesTable, SummariesTableName, cancellationToken);
 

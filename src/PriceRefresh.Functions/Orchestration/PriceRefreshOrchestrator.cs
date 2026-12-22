@@ -57,7 +57,8 @@ public static class PriceRefreshOrchestrator
         var summary = RefreshSummary.Create(
             context.InstanceId, input.Categories, startedAt, context.CurrentUtcDateTime, results);
 
-        await context.CallActivityAsync(SaveSummaryActivity.Name, summary);
+        // Retried like the batches: a short storage outage at the very end should not fail the whole refresh.
+        await context.CallActivityAsync(SaveSummaryActivity.Name, summary, TransientRetry.Options);
 
         logger.LogInformation(
             "Price refresh finished: {Updated} updated, {Unchanged} unchanged, {Failed} failed",
@@ -79,8 +80,10 @@ public static class PriceRefreshOrchestrator
     }
 
     /// <summary>
-    /// Runs one batch with the supplier retry policy. If all attempts fail, the batch is
-    /// recorded as failed so the rest of the refresh can go on.
+    /// Runs one batch with the retry policy. If a transient error (supplier 429/503, storage outage)
+    /// outlasts all attempts, the batch is recorded as failed so the rest of the refresh can go on.
+    /// Any other error (a bug, missing permissions, bad configuration) would hit every batch the same
+    /// way, so it is not swallowed: it fails the orchestration and its message shows in the status.
     /// </summary>
     private static async Task<BatchResult> RefreshBatchAsync(
         TaskOrchestrationContext context, PriceBatch batch, ILogger logger)
@@ -88,9 +91,9 @@ public static class PriceRefreshOrchestrator
         try
         {
             return await context.CallActivityAsync<BatchResult>(
-                RefreshPriceBatchActivity.Name, batch, SupplierRetry.Options);
+                RefreshPriceBatchActivity.Name, batch, TransientRetry.Options);
         }
-        catch (TaskFailedException ex)
+        catch (TaskFailedException ex) when (TransientRetry.IsTransient(ex.FailureDetails))
         {
             logger.LogWarning(
                 "Batch {BatchNumber} failed ({ErrorType}): {Error}",
