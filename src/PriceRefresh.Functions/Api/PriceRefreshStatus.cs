@@ -38,7 +38,7 @@ public sealed record PriceRefreshStatus(
             LastUpdatedAt: metadata.LastUpdatedAt,
             Progress: Read<RefreshProgress>(metadata.SerializedCustomStatus),
             Result: status == Completed ? Read<RefreshSummary>(metadata.SerializedOutput) : null,
-            Error: status == Failed ? metadata.FailureDetails?.ErrorMessage ?? "The refresh failed." : null,
+            Error: status == Failed ? ReadError(metadata) : null,
             CancelReason: status == Canceled ? ReadText(metadata.SerializedOutput) : null,
             Links: new PriceRefreshLinks(Self: statusUrl, Cancel: metadata.IsCompleted ? null : cancelUrl));
     }
@@ -72,6 +72,23 @@ public sealed record PriceRefreshStatus(
         {
             return default;
         }
+    }
+
+    // The Azure Storage backend leaves FailureDetails empty and stores the exception text as the output.
+    private static string ReadError(OrchestrationMetadata metadata) =>
+        metadata.FailureDetails?.ErrorMessage
+        ?? FirstParagraph(ReadText(metadata.SerializedOutput))
+        ?? "The refresh failed.";
+
+    // Keeps the reason and leaves out what follows it: response headers, bodies and stack traces.
+    private static string? FirstParagraph(string? text)
+    {
+        var lines = (text ?? string.Empty)
+            .Split('\n', StringSplitOptions.TrimEntries)
+            .TakeWhile(line => line.Length > 0 && !line.StartsWith("at ", StringComparison.Ordinal));
+        var paragraph = string.Join(' ', lines);
+
+        return paragraph.Length > 0 ? paragraph : null;
     }
 
     // A reason serialized by our client is a JSON string; one from elsewhere may be plain text.

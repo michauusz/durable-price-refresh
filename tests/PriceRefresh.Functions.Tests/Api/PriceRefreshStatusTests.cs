@@ -73,6 +73,35 @@ public class PriceRefreshStatusTests
     }
 
     [Fact]
+    public void A_failed_refresh_shows_the_reason_that_the_storage_backend_keeps_in_the_output()
+    {
+        // Captured from a real run with a wrong storage key; FailureDetails was null.
+        const string output = """
+            Microsoft.DurableTask.TaskFailedException: Task 'RefreshPriceBatch' (#3) failed with an unhandled exception: Service request failed.
+            Status: 403 (Forbidden)
+
+            Headers:
+            Server: Azurite-Table/3.38.0
+            """;
+
+        var status = PriceRefreshStatus.From(
+            Metadata(OrchestrationRuntimeStatus.Failed, output: output), StatusUrl, CancelUrl);
+
+        status.Error.Should().EndWith("Service request failed. Status: 403 (Forbidden)");
+    }
+
+    [Fact]
+    public void A_failed_refresh_does_not_show_the_stack_trace()
+    {
+        var metadata = Metadata(
+            OrchestrationRuntimeStatus.Failed, output: "System.InvalidOperationException: Broken\r\n   at Some.Method()");
+
+        var status = PriceRefreshStatus.From(metadata, StatusUrl, CancelUrl);
+
+        status.Error.Should().Be("System.InvalidOperationException: Broken");
+    }
+
+    [Fact]
     public void A_failed_refresh_without_details_still_has_an_error_message()
     {
         var status = PriceRefreshStatus.From(Metadata(OrchestrationRuntimeStatus.Failed), StatusUrl, CancelUrl);
