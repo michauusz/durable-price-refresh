@@ -16,12 +16,18 @@ public sealed class SimulatedSupplierPriceApi : ISupplierPriceApi
 
     private readonly SupplierApiOptions _options;
     private readonly Random _random;
+    private readonly Lock _randomLock = new();
     private readonly ILogger<SimulatedSupplierPriceApi> _logger;
 
+    /// <remarks>
+    /// Registered as a singleton, so one sequence of random numbers runs across all calls.
+    /// (Created per call with a seed, every call would replay the same numbers: with an unlucky
+    /// seed every call would fail, with a lucky one none would.) A seeded Random is not
+    /// thread-safe and activities run in parallel, hence the lock.
+    /// </remarks>
     public SimulatedSupplierPriceApi(IOptions<SupplierApiOptions> options, ILogger<SimulatedSupplierPriceApi> logger)
     {
         _options = options.Value;
-        // A seeded Random is not thread-safe, so the class is registered as transient.
         _random = _options.Seed is { } seed ? new Random(seed) : Random.Shared;
         _logger = logger;
     }
@@ -29,19 +35,32 @@ public sealed class SimulatedSupplierPriceApi : ISupplierPriceApi
     public async Task<IReadOnlyList<SupplierPrice>> GetPricesAsync(
         IReadOnlyList<Product> products, CancellationToken cancellationToken)
     {
-        var delay = _random.Next(_options.MinDelayMilliseconds, _options.MaxDelayMilliseconds + 1);
-        await Task.Delay(delay, cancellationToken);
+        int delay;
+        bool fails;
+        HttpStatusCode failureStatus;
+        List<SupplierPrice> prices;
 
-        if (_random.NextDouble() < _options.FailureRate)
+        lock (_randomLock)
         {
-            var status = _random.Next(2) == 0 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.TooManyRequests;
-            _logger.LogWarning("Simulated supplier failure {StatusCode} for {Count} products", (int)status, products.Count);
-            throw new SupplierApiException(status);
+            delay = _random.Next(_options.MinDelayMilliseconds, _options.MaxDelayMilliseconds + 1);
+            fails = _random.NextDouble() < _options.FailureRate;
+            failureStatus = _random.Next(2) == 0 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.TooManyRequests;
+            prices = products.Select(p => new SupplierPrice(p.Sku, NextPrice(p.Price))).ToList();
         }
 
-        return products.Select(p => new SupplierPrice(p.Sku, NextPrice(p.Price))).ToList();
+        await Task.Delay(delay, cancellationToken);
+
+        if (fails)
+        {
+            _logger.LogWarning(
+                "Simulated supplier failure {StatusCode} for {Count} products", (int)failureStatus, products.Count);
+            throw new SupplierApiException(failureStatus);
+        }
+
+        return prices;
     }
 
+    // Call only while holding _randomLock.
     private decimal NextPrice(decimal current)
     {
         if (_random.NextDouble() < ShareOfUnchangedPrices)
