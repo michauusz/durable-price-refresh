@@ -18,6 +18,7 @@ public class InstanceIdsTests
     [Theory]
     [InlineData("")]
     [InlineData("has space")]
+    [InlineData("trailing-line-break\n")]
     [InlineData("slash/inside")]
     [InlineData("hash#")]
     [InlineData("zażółć")]

@@ -14,6 +14,8 @@ namespace PriceRefresh.Functions.Tests.Api;
 public class StartPriceRefreshTests
 {
     private const string Url = "http://localhost:7071/api/price-refresh";
+    private const string InvalidBody =
+        "The request body must be a JSON object with optional categories (a list or one name) and requestId (text).";
 
     private readonly DurableTaskClient _client = Substitute.For<DurableTaskClient>("test");
     private readonly PriceRefreshHttp _function = new(
@@ -49,6 +51,22 @@ public class StartPriceRefreshTests
         await _client.Received(1).ScheduleNewOrchestrationInstanceAsync(
             Arg.Any<TaskName>(),
             Arg.Is<object?>(i => ((PriceRefreshInput)i!).Categories.Count == 6),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("""{"categories":"all"}""", 6)]
+    [InlineData("""{"categories":"Books"}""", 1)]
+    public async Task Accepts_one_category_name_instead_of_a_list(string body, int expectedCategories)
+    {
+        ScheduleReturns("generated-id");
+
+        var response = await StartAsync(body);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        await _client.Received(1).ScheduleNewOrchestrationInstanceAsync(
+            Arg.Any<TaskName>(),
+            Arg.Is<object?>(i => ((PriceRefreshInput)i!).Categories.Count == expectedCategories),
             Arg.Any<CancellationToken>());
     }
 
@@ -157,7 +175,10 @@ public class StartPriceRefreshTests
     [InlineData("""{"categories":["books","cars"]}""", "Unknown categories: cars.")]
     [InlineData("""{"categories":["books",null]}""", "Categories must not contain empty values.")]
     [InlineData("""{"categories":["  "]}""", "Categories must not contain empty values.")]
-    [InlineData("""{oops""", "The request body is not valid JSON.")]
+    [InlineData("""{oops""", InvalidBody)]
+    [InlineData("""["books"]""", InvalidBody)]
+    [InlineData("""{"categories":5}""", InvalidBody)]
+    [InlineData("""{"requestId":"line-break\n"}""", "requestId must have 1-64 characters: letters, digits, hyphens or underscores.")]
     [InlineData("""{"requestId":"has space"}""", "requestId must have 1-64 characters: letters, digits, hyphens or underscores.")]
     public async Task Rejects_invalid_requests_with_400_before_starting_anything(string body, string error)
     {

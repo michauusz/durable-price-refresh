@@ -45,7 +45,7 @@ public sealed class PriceRefreshHttp(
         }
         catch (JsonException)
         {
-            return await BadRequestAsync(request, "The request body is not valid JSON.");
+            return await BadRequestAsync(request, "The request body must be a JSON object with optional categories (a list or one name) and requestId (text).");
         }
 
         var requested = body.Categories ?? [];

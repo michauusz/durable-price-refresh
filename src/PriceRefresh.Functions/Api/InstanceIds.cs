@@ -24,6 +24,17 @@ public static partial class InstanceIds
         return false;
     }
 
-    [GeneratedRegex("^[A-Za-z0-9_-]{1,64}$")]
+    /// <summary>
+    /// True for ids this API can have created: a generated GUID or a prefixed request id. Anything else is
+    /// unknown here. Some ids have a special meaning in Durable Functions (@name@key is an entity) and
+    /// make the client throw, so they must not reach it.
+    /// </summary>
+    public static bool IsWellFormed(string instanceId) => InstanceIdPattern().IsMatch(instanceId);
+
+    // \z and not $: in .NET, $ also matches before a trailing line break.
+    [GeneratedRegex(@"^[A-Za-z0-9_-]{1,64}\z")]
     private static partial Regex RequestIdPattern();
+
+    [GeneratedRegex(@"^[A-Za-z0-9_-]{1,100}\z")]
+    private static partial Regex InstanceIdPattern();
 }

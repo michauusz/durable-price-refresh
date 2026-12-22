@@ -83,6 +83,19 @@ public class StatusAndCancelTests
         await _client.DidNotReceive().TerminateInstanceAsync(Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData("@entity@key")]
+    [InlineData("line-break\n")]
+    public async Task An_id_this_api_never_creates_is_404_and_does_not_reach_durable(string id)
+    {
+        var status = await _function.GetStatusAsync(new FakeHttpRequestData("GET", Url), _client, id);
+        var cancel = await _function.CancelAsync(new FakeHttpRequestData("POST", Url), _client, id);
+
+        status.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        cancel.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        _client.ReceivedCalls().Should().BeEmpty();
+    }
+
     private Task<Microsoft.Azure.Functions.Worker.Http.HttpResponseData> CancelAsync() =>
         _function.CancelAsync(new FakeHttpRequestData("POST", Url + "/cancel"), _client, "id-1");
 

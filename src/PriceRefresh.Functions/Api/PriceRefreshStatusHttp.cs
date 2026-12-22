@@ -18,7 +18,9 @@ public sealed class PriceRefreshStatusHttp(ILogger<PriceRefreshStatusHttp> logge
         [DurableClient] DurableTaskClient client,
         string id)
     {
-        var metadata = await client.GetInstanceAsync(id, getInputsAndOutputs: true, request.FunctionContext.CancellationToken);
+        var metadata = InstanceIds.IsWellFormed(id)
+            ? await client.GetInstanceAsync(id, getInputsAndOutputs: true, request.FunctionContext.CancellationToken)
+            : null;
         if (metadata is null)
         {
             return await ApiResponses.ErrorAsync(request, HttpStatusCode.NotFound, $"Price refresh {id} was not found.");
@@ -48,7 +50,9 @@ public sealed class PriceRefreshStatusHttp(ILogger<PriceRefreshStatusHttp> logge
     {
         var cancellationToken = request.FunctionContext.CancellationToken;
 
-        var metadata = await client.GetInstanceAsync(id, getInputsAndOutputs: false, cancellationToken);
+        var metadata = InstanceIds.IsWellFormed(id)
+            ? await client.GetInstanceAsync(id, getInputsAndOutputs: false, cancellationToken)
+            : null;
         if (metadata is null)
         {
             return await ApiResponses.ErrorAsync(request, HttpStatusCode.NotFound, $"Price refresh {id} was not found.");
