@@ -71,7 +71,7 @@ The product catalog and the supplier are simulated, so the project has no extern
 | `GET /api/price-refresh/{id}` | `200` with status, progress and result; `404` if unknown |
 | `POST /api/price-refresh/{id}/cancel` | `202`; `409` if already finished; `404` if unknown |
 
-The body of the first request is optional. `categories` can be any of `books`, `electronics`, `garden`, `kitchen`, `sports`, `toys`, or `all` (the default). `requestId` is an optional idempotency key.
+The body of the first request is optional. `categories` is a list, or a single name, of `books`, `electronics`, `garden`, `kitchen`, `sports` and `toys`. Use `all`, or leave it out, for the whole catalog. `requestId` is an optional idempotency key.
 
 The status is one of `Pending`, `Running`, `Completed`, `Failed`, `Canceled` or `Suspended`.
 
@@ -175,6 +175,8 @@ To get more time to watch or cancel a run, raise the supplier delays in `local.s
 
 **Replay and determinism.** The orchestrator does not stay in memory while it waits. Every finished step is written to a history. When the next result arrives, Durable Functions runs the orchestrator again from the top and feeds it the recorded results until it reaches the first step that has not happened yet. This only works if the code makes the same decisions every time. So the orchestrator reads no clock, no random numbers and no configuration, and does no I/O. The time comes from the context, the batch settings come in with the input, and everything else happens in activities. The Durable analyzers turn common mistakes such as `DateTime.UtcNow` into build errors.
 
+**Restarts.** Because the history is in storage, a refresh survives a crash. I killed the host after 4 of 15 batches and started it again: the refresh completed, and only the other 11 batches ran. It took about 5 minutes to continue, because Durable Functions hides a message it is working on for 5 minutes by default (`workItemQueueVisibilityTimeout`), and nobody released those messages after the crash.
+
 **Fan-out/fan-in with a limit.** Running batches one by one is safe but slow. Running all of them at once would break the supplier's limit. The orchestrator keeps at most `MaxParallelBatches` running, and starts the next one as soon as any of them finishes (`Task.WhenAny`).
 
 **Retry policy.** Transient errors (supplier 429 or 503, storage timeouts and outages) are tried up to 4 times, with waits of 2, 4 and 8 seconds. The waits are durable timers, so no thread is blocked. If a batch still fails, its products are counted as failed and the refresh goes on. Any other error, such as a bug or missing permissions, would hit every batch, so it fails the whole refresh and its message is shown in the status.
@@ -220,7 +222,7 @@ infra/main.bicep     Azure resources (optional)
 dotnet test
 ```
 
-112 unit tests with xUnit v3, AwesomeAssertions and NSubstitute. They need no Docker and no storage. They cover:
+The unit tests use xUnit v3, AwesomeAssertions and NSubstitute. They need no Docker and no storage. They cover:
 
 - batching, progress, retry rules and status mapping;
 - the activities and the storage code, with substituted Azure clients;
@@ -235,9 +237,12 @@ There are no integration tests yet. The unit tests do not simulate replay, and t
 
 ```bash
 az deployment group create --resource-group <your-group> --template-file infra/main.bicep
+
+cd src/PriceRefresh.Functions
+func azure functionapp publish <function-app-name>
 ```
 
-This command creates resources that can cost money. In Azure the endpoints require a function key. Send it in the `x-functions-key` header, because the links in the responses do not contain it.
+The first command creates the resources, which can cost money, and prints the app name as `functionAppName`. The second one uploads the code. In Azure the endpoints require a function key. Send it in the `x-functions-key` header, because the links in the responses do not contain it.
 
 ## Limits and possible improvements
 
