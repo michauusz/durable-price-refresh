@@ -64,6 +64,8 @@ public sealed class PriceRefreshStatusHttp(ILogger<PriceRefreshStatusHttp> logge
 
         // Stops the orchestration at its next step. Activities already running finish,
         // but their results are discarded; prices they saved stay saved.
+        // If the refresh finishes between the check above and this call, Durable ignores the
+        // terminate request; the client still gets 202 and sees the real final status when it polls.
         await client.TerminateInstanceAsync(id, CancelReason, cancellationToken);
         logger.LogInformation("Cancel requested for price refresh {InstanceId}", id);
 
