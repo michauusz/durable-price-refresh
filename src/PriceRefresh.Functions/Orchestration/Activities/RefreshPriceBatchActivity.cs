@@ -23,7 +23,13 @@ public sealed class RefreshPriceBatchActivity(
         var cancellationToken = context.CancellationToken;
 
         var supplierPrices = await supplierApi.GetPricesAsync(batch.Products, cancellationToken);
-        var newPriceBySku = supplierPrices.ToDictionary(p => p.Sku, p => p.Price);
+        // Built by hand rather than with ToDictionary: a supplier that repeats a SKU should not
+        // fail the batch. The last price for a SKU wins.
+        var newPriceBySku = new Dictionary<string, decimal>();
+        foreach (var price in supplierPrices)
+        {
+            newPriceBySku[price.Sku] = price.Price;
+        }
 
         var refreshed = batch.Products
             .Select(p => newPriceBySku.TryGetValue(p.Sku, out var price) ? p with { Price = price } : p)
